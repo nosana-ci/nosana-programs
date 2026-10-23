@@ -3,7 +3,6 @@ use anchor_spl::{
     associated_token::get_associated_token_address,
     token::{Token, TokenAccount},
 };
-use nosana_rewards::{cpi::accounts::AddFee, program::NosanaRewards, ReflectionAccount};
 
 #[derive(Accounts)]
 pub struct Extend<'info> {
@@ -26,13 +25,8 @@ pub struct Extend<'info> {
     pub user: Account<'info, TokenAccount>,
     #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(mut)]
-    pub rewards_reflection: Account<'info, ReflectionAccount>,
-    #[account(mut)]
-    pub rewards_vault: Account<'info, TokenAccount>,
     pub authority: Signer<'info>,
     pub payer: Signer<'info>,
-    pub rewards_program: Program<'info, NosanaRewards>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -51,12 +45,7 @@ impl<'info> Extend<'info> {
             return Ok(());
         }
 
-        // deposit job payment and transfer network fee
-        let (deposit, fee) = self.job.get_deposit_and_fee(duration);
-        transfer_tokens_to_vault_with_signer!(self, payer, deposit)?;
-        if fee == 0 {
-            return Ok(());
-        }
-        transfer_fee!(self, user, payer, &[], fee)
+        // deposit the extra job payment, the network fee is taken from the node's payout
+        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_deposit(duration))
     }
 }

@@ -29,9 +29,9 @@ impl MarketAccount {
     /// Flag in `job_type` marking a market as restricted to projects holding its access key.
     /// It is set and cleared together with the `MarketSettingsAccount`, the low bits keep the `JobType`.
     pub const RESTRICTED: u8 = 0x80;
-    /// Divisor applied to the deposit to compute the network fee.
+    /// Divisor applied to a node payout to compute the network fee.
     /// A value of `0` disables the fee entirely.
-    pub const JOB_FEE_FRACTION: u64 = 0;
+    pub const JOB_FEE_FRACTION: u64 = 10;
 
     #[allow(clippy::too_many_arguments)]
     pub fn init(
@@ -90,10 +90,12 @@ impl MarketAccount {
         }
     }
 
-    pub fn get_job_fee(&self, timeout: i64) -> u64 {
-        (self.job_price * u64::try_from(timeout).unwrap())
+    /// Split a node payout into what the node receives and the network fee.
+    pub fn split_fee(&self, payout: u64) -> (u64, u64) {
+        let fee = payout
             .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0)
+            .unwrap_or(0);
+        (payout - fee, fee)
     }
 
     pub fn add_to_queue(&mut self, order: Pubkey, is_job: bool) -> Result<()> {
@@ -309,20 +311,6 @@ impl JobAccount {
 
     pub fn get_deposit(&self, timeout: i64) -> u64 {
         self.price * u64::try_from(timeout).unwrap()
-    }
-
-    pub fn get_job_fee(&self, timeout: i64) -> u64 {
-        self.get_deposit(timeout)
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0)
-    }
-
-    pub fn get_deposit_and_fee(&self, timeout: i64) -> (u64, u64) {
-        let deposit = self.get_deposit(timeout);
-        let fee = deposit
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0);
-        (deposit, fee)
     }
 
     pub fn get_reimbursement(&self) -> u64 {

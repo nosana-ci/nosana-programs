@@ -7,6 +7,30 @@ import { createAssociatedTokenAccount, getAssociatedTokenAddress, transfer } fro
 import { utf8 } from '@anchor-lang/core/dist/cjs/utils/bytes';
 
 /**
+ * Helper for the network fee over a node payout, which the vault pays into the rewards vault
+ * @param mochaContext
+ * @param payout
+ */
+function getFee(mochaContext: Context, payout: number) {
+  const fee = mochaContext.constants.feePercentage ? payout / mochaContext.constants.feePercentage : 0;
+  mochaContext.balances.vaultRewards += fee;
+  return fee;
+}
+
+/**
+ * Helper to settle a finished or ended job like the program does: the node is paid pro rata
+ * for the time it worked, minus the network fee, and the rest is refunded to the payer
+ * @param mochaContext
+ * @param jobAddress
+ */
+async function getSettlement(mochaContext: Context, jobAddress = mochaContext.accounts.job) {
+  const job = await mochaContext.jobsProgram.account.jobAccount.fetch(jobAddress);
+  const worked = Math.min(Math.max(job.timeEnd.toNumber() - job.timeStart.toNumber(), 0), job.timeout.toNumber());
+  const amount = job.price.toNumber() * worked;
+  return { amount, fee: getFee(mochaContext, amount) };
+}
+
+/**
  * Helper to set the job accounts and seeds
  * @param mochaContext
  * @param dummy
@@ -137,7 +161,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market;
@@ -149,7 +172,8 @@ export default function suite() {
     it('can finish the last job in the market', async function () {
       await this.jobsProgram.methods.finish(this.constants.ipfsData).accounts(this.accounts).rpc();
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
-      this.balances.user += deposit;
+      const { fee } = await getSettlement(this);
+      this.balances.user += deposit - fee;
       this.balances.vaultJob -= deposit;
     });
   });
@@ -185,7 +209,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -263,7 +286,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       this.market.queueLength = 1;
@@ -288,7 +310,8 @@ export default function suite() {
       expect(msg).to.equal(this.constants.errors.JobInWrongState);
 
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
-      this.balances.user += deposit;
+      const { fee } = await getSettlement(this, listedJobAccount[0]);
+      this.balances.user += deposit - fee;
       this.balances.vaultJob -= deposit;
     });
 
@@ -325,7 +348,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -406,7 +428,8 @@ export default function suite() {
       expect(msg).contain('Account does not exist or has no data');
 
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
-      this.balances.user += deposit;
+      const { fee } = await getSettlement(this);
+      this.balances.user += deposit - fee;
       this.balances.vaultJob -= deposit;
     });
   });
@@ -454,7 +477,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -478,7 +500,6 @@ export default function suite() {
       // update balances
       const topup = this.constants.jobPrice * this.constants.jobExtendTimeout;
       this.balances.user -= topup;
-      this.balances.user -= this.constants.feePercentage ? topup / this.constants.feePercentage : 0;
       this.balances.vaultJob += topup;
     });
     it('cannot extend with a smaller timeout', async function () {
@@ -593,7 +614,6 @@ export default function suite() {
 
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
     });
 
@@ -636,7 +656,8 @@ export default function suite() {
     it('can finish a job as a node', async function () {
       await this.jobsProgram.methods.finish(this.constants.ipfsData).accounts(this.accounts).rpc();
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
-      this.balances.user += deposit;
+      const { fee } = await getSettlement(this);
+      this.balances.user += deposit - fee;
       this.balances.vaultJob -= deposit;
     });
 
@@ -790,7 +811,6 @@ export default function suite() {
 
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -991,7 +1011,6 @@ export default function suite() {
         // update balances - user2 should pay, not the original user
         const deposit = this.constants.jobPrice * this.constants.jobTimeout;
         this.balances.user2 -= deposit;
-        this.balances.user2 -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
         this.balances.vaultJob += deposit;
 
         // verify the original user's balance is unchanged
@@ -1076,7 +1095,6 @@ export default function suite() {
         // update balances
         const deposit = this.constants.jobPrice * this.constants.jobTimeout;
         this.balances.user2 -= deposit;
-        this.balances.user2 -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
         this.balances.vaultJob += deposit;
 
         // update market
@@ -1098,7 +1116,6 @@ export default function suite() {
         // update balances - user2 should pay for extension
         const topup = this.constants.jobPrice * this.constants.jobExtendTimeout;
         this.balances.user2 -= topup;
-        this.balances.user2 -= this.constants.feePercentage ? topup / this.constants.feePercentage : 0;
         this.balances.vaultJob += topup;
 
         expect(await getTokenBalance(this.provider, this.users.user2.ata)).to.equal(this.balances.user2);
@@ -1130,7 +1147,8 @@ export default function suite() {
 
         const deposit = this.constants.jobPrice * (this.constants.jobTimeout + this.constants.jobExtendTimeout);
 
-        this.balances.user += deposit;
+        const { fee } = await getSettlement(this);
+        this.balances.user += deposit - fee;
         this.balances.vaultJob -= deposit;
       });
     });
@@ -1151,7 +1169,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -1329,7 +1346,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -1383,7 +1399,6 @@ export default function suite() {
       // update balances
       const deposit = this.constants.jobPrice * this.constants.jobTimeout;
       this.balances.user -= deposit;
-      this.balances.user -= this.constants.feePercentage ? deposit / this.constants.feePercentage : 0;
       this.balances.vaultJob += deposit;
 
       // update market
@@ -1471,7 +1486,8 @@ export default function suite() {
     it('can finish the last job in the market', async function () {
       await this.jobsProgram.methods.finish(this.constants.ipfsData).accounts(this.accounts).rpc();
       const deposit = this.constants.jobPrice * (this.constants.jobTimeout + this.constants.jobExtendTimeout);
-      this.balances.user += deposit;
+      const { fee } = await getSettlement(this);
+      this.balances.user += deposit - fee;
       this.balances.vaultJob -= deposit;
     });
 

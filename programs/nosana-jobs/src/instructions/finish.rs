@@ -3,6 +3,7 @@ use anchor_spl::{
     associated_token::get_associated_token_address,
     token::{Token, TokenAccount},
 };
+use nosana_rewards::{cpi::accounts::AddFee, program::NosanaRewards, ReflectionAccount};
 
 #[derive(Accounts)]
 pub struct Finish<'info> {
@@ -46,6 +47,11 @@ pub struct Finish<'info> {
     pub payer_job: UncheckedAccount<'info>,
     pub authority: Signer<'info>,
     pub token_program: Program<'info, Token>,
+    #[account(mut)]
+    pub rewards_reflection: Account<'info, ReflectionAccount>,
+    #[account(mut)]
+    pub rewards_vault: Account<'info, TokenAccount>,
+    pub rewards_program: Program<'info, NosanaRewards>,
 }
 
 impl<'info> Finish<'info> {
@@ -70,7 +76,7 @@ impl<'info> Finish<'info> {
         let total: u64 = self.job.get_deposit(self.job.timeout);
         let amount: u64 = self.job.get_reimbursement();
         let refund: u64 = total - amount;
-        transfer_tokens_from_vault!(self, user, seeds!(self.market, self.vault), amount)?;
+        pay_node!(self, amount)?;
         transfer_tokens_from_vault!(self, deposit, seeds!(self.market, self.vault), refund)
     }
 }

@@ -3,6 +3,7 @@ use anchor_spl::{
     associated_token::get_associated_token_address,
     token::{Token, TokenAccount},
 };
+use nosana_rewards::{cpi::accounts::AddFee, program::NosanaRewards, ReflectionAccount};
 
 #[derive(Accounts)]
 pub struct End<'info> {
@@ -13,7 +14,7 @@ pub struct End<'info> {
     )]
     pub job: Box<Account<'info, JobAccount>>,
     #[account(has_one = vault @ NosanaError::InvalidVault)]
-    pub market: Account<'info, MarketAccount>,
+    pub market: Box<Account<'info, MarketAccount>>,
     #[account(
         mut,
         close = payer,
@@ -21,7 +22,7 @@ pub struct End<'info> {
         has_one = job @ NosanaJobsError::InvalidJobAccount,
         constraint = run.job == job.key() @ NosanaJobsError::JobInvalidRunAccount
     )]
-    pub run: Account<'info, RunAccount>,
+    pub run: Box<Account<'info, RunAccount>>,
     #[account(
         mut,
         dup,
@@ -45,6 +46,11 @@ pub struct End<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
     pub token_program: Program<'info, Token>,
+    #[account(mut)]
+    pub rewards_reflection: Account<'info, ReflectionAccount>,
+    #[account(mut)]
+    pub rewards_vault: Account<'info, TokenAccount>,
+    pub rewards_program: Program<'info, NosanaRewards>,
 }
 
 impl<'info> End<'info> {
@@ -60,7 +66,7 @@ impl<'info> End<'info> {
         let total: u64 = self.job.get_deposit(self.job.timeout);
         let amount: u64 = self.job.get_reimbursement();
         let refund: u64 = total - amount;
-        transfer_tokens_from_vault!(self, user, seeds!(self.market, self.vault), amount)?;
+        pay_node!(self, amount)?;
         transfer_tokens_from_vault!(self, deposit, seeds!(self.market, self.vault), refund)
     }
 }
