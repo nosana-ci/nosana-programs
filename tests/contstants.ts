@@ -119,6 +119,7 @@ const constants = {
 
     // market errors
     MarketInWrongState: 'This market does not have the right status.',
+    InvalidMarketAccount: 'This market account is not valid.',
     NotInMarketQueue: 'Account cannot be find account in market queue.',
     MarketSettingsMissing: 'This market has settings that must be closed with it.',
 
