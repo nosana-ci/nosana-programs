@@ -31,7 +31,7 @@ impl MarketAccount {
     pub const RESTRICTED: u8 = 0x80;
     /// Divisor applied to a job's price over a duration to compute the network fee charged on top.
     /// A value of `0` disables the fee entirely.
-    pub const JOB_FEE_FRACTION: u64 = 10;
+    pub const JOB_FEE_FRACTION: u8 = 10;
 
     #[allow(clippy::too_many_arguments)]
     pub fn init(
@@ -252,6 +252,9 @@ pub struct JobAccount {
     pub time_end: i64,
     pub time_start: i64,
     pub timeout: i64,
+    /// The `JOB_FEE_FRACTION` the job was created with. It must stay the last field: it takes a
+    /// padding byte of the account, so jobs created before it existed read `0` and pay no fee.
+    pub fee_fraction: u8,
 }
 
 impl JobAccount {
@@ -274,6 +277,7 @@ impl JobAccount {
         self.project = project;
         self.state = JobState::Queued as u8;
         self.timeout = timeout;
+        self.fee_fraction = MarketAccount::JOB_FEE_FRACTION;
     }
 
     pub fn quit(&mut self) -> Result<()> {
@@ -308,7 +312,7 @@ impl JobAccount {
     /// Network fee over a duration, charged to the payer on top of the job price.
     pub fn get_fee(&self, timeout: i64) -> u64 {
         self.get_deposit(timeout)
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
+            .checked_div(u64::from(self.fee_fraction))
             .unwrap_or(0)
     }
 
