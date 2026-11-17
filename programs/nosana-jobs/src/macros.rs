@@ -2,30 +2,30 @@
  * Marcros
  */
 
-/// Pay the node for its run time from the vault. The network fee is taken out of the
-/// payout and sent to the rewards program, signed by the vault.
+/// Settle a job from the vault: pay the node for its run time, send the network fee over that
+/// time to the fee vault and refund the rest of the escrow to the payer.
 #[macro_export]
-macro_rules! pay_node {
-    ($accounts: expr, $amount: expr) => {{
-        let (net, fee): (u64, u64) = $accounts.market.split_fee($amount);
-        if net > 0 {
-            transfer_tokens_from_vault!(
-                $accounts,
-                user,
-                seeds!($accounts.market, $accounts.vault),
-                net
-            )?;
-        }
-        if fee > 0 {
-            transfer_fee!(
-                $accounts,
-                vault,
-                vault,
-                seeds!($accounts.market, $accounts.vault),
-                fee
-            )?;
-        }
-        Ok::<(), Error>(())
+macro_rules! settle_job {
+    ($accounts: expr) => {{
+        let settlement = $accounts.job.get_settlement();
+        transfer_tokens_from_vault!(
+            $accounts,
+            user,
+            seeds!($accounts.market, $accounts.vault),
+            settlement.payout
+        )?;
+        transfer_tokens_from_vault!(
+            $accounts,
+            fee_vault,
+            seeds!($accounts.market, $accounts.vault),
+            settlement.fee
+        )?;
+        transfer_tokens_from_vault!(
+            $accounts,
+            deposit,
+            seeds!($accounts.market, $accounts.vault),
+            settlement.refund
+        )
     }};
 }
 

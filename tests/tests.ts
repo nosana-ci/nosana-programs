@@ -61,7 +61,16 @@ describe('nosana programs', async function () {
     this.total = { xnos: new BN(0), reflection: new BN(0), rate: constants.initialRate };
     this.users = { user1: null, user2: null, user3: null, user4: null, otherUsers: null };
     this.nodes = { node1: null, node2: null, otherNodes: null };
-    this.balances = { user: 0, user2: 0, beneficiary: 0, vaultJob: 0, vaultStaking: 0, vaultRewards: 0, vaultPool: 0 };
+    this.balances = {
+      user: 0,
+      user2: 0,
+      beneficiary: 0,
+      vaultJob: 0,
+      vaultStaking: 0,
+      vaultRewards: 0,
+      vaultPool: 0,
+      feeVault: 0,
+    };
 
     this.exists = {} as NosanaExists;
     this.exists.stake = false;
@@ -104,6 +113,7 @@ describe('nosana programs', async function () {
     this.accounts.mint = this.mint;
     this.accounts.user = await getAssociatedTokenAddress(this.mint, this.publicKey);
     this.accounts.deposit = this.accounts.user;
+    this.accounts.feeVault = await getAssociatedTokenAddress(this.mint, this.constants.feeWallet, true);
     this.accounts.reflection = await pda([utf8.encode('reflection')], this.rewardsProgram.programId);
     this.accounts.reward = await pda([utf8.encode('reward'), this.publicKey.toBuffer()], this.rewardsProgram.programId);
     this.accounts.settings = await pda([utf8.encode('settings')], this.stakingProgram.programId);

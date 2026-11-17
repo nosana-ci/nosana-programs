@@ -95,7 +95,7 @@ impl<'info> List<'info> {
             return Ok(());
         }
 
-        // deposit the job payment, the network fee is taken from the node's payout
-        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_deposit(timeout))
+        // deposit the job payment and the network fee on top
+        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_escrow(timeout))
     }
 }

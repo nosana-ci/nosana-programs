@@ -38,14 +38,15 @@ impl<'info> Extend<'info> {
             NosanaJobsError::JobTimeoutNotGreater
         );
 
-        let duration = timeout - self.job.timeout;
+        // escrow the difference between the timeouts, so the fee rounds as for one longer job
+        let topup = self.job.get_escrow(timeout) - self.job.get_escrow(self.job.timeout);
         self.job.update_timeout(timeout);
 
         if self.job.price == 0 {
             return Ok(());
         }
 
-        // deposit the extra job payment, the network fee is taken from the node's payout
-        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_deposit(duration))
+        // deposit the extra job payment and the network fee on top
+        transfer_tokens_to_vault_with_signer!(self, payer, topup)
     }
 }

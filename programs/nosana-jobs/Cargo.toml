@@ -29,7 +29,6 @@ anchor-lang = { version = "1.0.2", features = ["init-if-needed", "allow-missing-
 anchor-spl = "1.0.2"
 mpl-token-metadata = "5.1.1"
 nosana-staking = { path = "../nosana-staking", features = ["cpi"] }
-nosana-rewards = { path = "../nosana-rewards", features = ["cpi"] }
 nosana-common = { path = "../../common", features = ["no-entrypoint"] }
 
 [lints.rust]

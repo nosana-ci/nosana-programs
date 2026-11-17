@@ -3,7 +3,6 @@ use anchor_spl::{
     associated_token::get_associated_token_address,
     token::{Token, TokenAccount},
 };
-use nosana_rewards::{cpi::accounts::AddFee, program::NosanaRewards, ReflectionAccount};
 
 #[derive(Accounts)]
 pub struct Finish<'info> {
@@ -47,11 +46,13 @@ pub struct Finish<'info> {
     pub payer_job: UncheckedAccount<'info>,
     pub authority: Signer<'info>,
     pub token_program: Program<'info, Token>,
-    #[account(mut)]
-    pub rewards_reflection: Account<'info, ReflectionAccount>,
-    #[account(mut)]
-    pub rewards_vault: Account<'info, TokenAccount>,
-    pub rewards_program: Program<'info, NosanaRewards>,
+    #[account(
+        mut,
+        constraint = job.price == 0 ||
+            fee_vault.key() == get_associated_token_address(&id::FEE_WALLET, &id::NOS_TOKEN)
+            @ NosanaError::InvalidATA
+    )]
+    pub fee_vault: Account<'info, TokenAccount>,
 }
 
 impl<'info> Finish<'info> {
@@ -72,11 +73,6 @@ impl<'info> Finish<'info> {
             return Ok(());
         }
 
-        // reimburse node, and refund surplus
-        let total: u64 = self.job.get_deposit(self.job.timeout);
-        let amount: u64 = self.job.get_reimbursement();
-        let refund: u64 = total - amount;
-        pay_node!(self, amount)?;
-        transfer_tokens_from_vault!(self, deposit, seeds!(self.market, self.vault), refund)
+        settle_job!(self)
     }
 }

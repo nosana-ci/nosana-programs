@@ -29,7 +29,7 @@ impl MarketAccount {
     /// Flag in `job_type` marking a market as restricted to projects holding its access key.
     /// It is set and cleared together with the `MarketSettingsAccount`, the low bits keep the `JobType`.
     pub const RESTRICTED: u8 = 0x80;
-    /// Divisor applied to a node payout to compute the network fee.
+    /// Divisor applied to a job's price over a duration to compute the network fee charged on top.
     /// A value of `0` disables the fee entirely.
     pub const JOB_FEE_FRACTION: u64 = 10;
 
@@ -88,14 +88,6 @@ impl MarketAccount {
         } else {
             self.job_type &= !MarketAccount::RESTRICTED;
         }
-    }
-
-    /// Split a node payout into what the node receives and the network fee.
-    pub fn split_fee(&self, payout: u64) -> (u64, u64) {
-        let fee = payout
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0);
-        (payout - fee, fee)
     }
 
     pub fn add_to_queue(&mut self, order: Pubkey, is_job: bool) -> Result<()> {
@@ -313,13 +305,41 @@ impl JobAccount {
         self.price * u64::try_from(timeout).unwrap()
     }
 
-    pub fn get_reimbursement(&self) -> u64 {
-        self.get_deposit(min(self.time_end - self.time_start, self.timeout))
+    /// Network fee over a duration, charged to the payer on top of the job price.
+    pub fn get_fee(&self, timeout: i64) -> u64 {
+        self.get_deposit(timeout)
+            .checked_div(MarketAccount::JOB_FEE_FRACTION)
+            .unwrap_or(0)
+    }
+
+    /// What the payer escrows in the vault for a timeout: the job price plus the network fee.
+    pub fn get_escrow(&self, timeout: i64) -> u64 {
+        self.get_deposit(timeout) + self.get_fee(timeout)
+    }
+
+    /// Split the escrow of a settled job: the node is paid the full price for the time it worked,
+    /// the network fee is charged over that same time and the rest goes back to the payer.
+    pub fn get_settlement(&self) -> Settlement {
+        let worked = min(self.time_end - self.time_start, self.timeout);
+        let (payout, fee) = (self.get_deposit(worked), self.get_fee(worked));
+        let refund = self.get_escrow(self.timeout) - payout - fee;
+        Settlement {
+            payout,
+            fee,
+            refund,
+        }
     }
 
     pub fn update_timeout(&mut self, timeout: i64) -> () {
         self.timeout = timeout;
     }
+}
+
+/// How the escrow of a job is paid out when it is settled.
+pub struct Settlement {
+    pub payout: u64,
+    pub fee: u64,
+    pub refund: u64,
 }
 
 /// The `RunAccount` struct holds temporary information that matches nodes to jobs.
