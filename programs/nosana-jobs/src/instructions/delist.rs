@@ -47,7 +47,7 @@ impl<'info> Delist<'info> {
                 }
 
                 // refund the job payment and the network fee
-                let total: u64 = self.job.get_escrow(self.job.timeout);
+                let total: u64 = self.job.get_escrow();
                 transfer_tokens_from_vault!(self, deposit, seeds!(self.market, self.vault), total)
             }
             Err(err) => Err(err),

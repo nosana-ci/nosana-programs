@@ -252,10 +252,13 @@ pub struct JobAccount {
     pub time_end: i64,
     pub time_start: i64,
     pub timeout: i64,
-    /// The `JOB_FEE_FRACTION` the job was created with. It must stay the last field: it takes a
-    /// padding byte of the account, so jobs created before it existed read `0` and pay no fee.
+    /// The fields below take padding bytes of the account, jobs created before them read zero.
     pub fee_fraction: u8,
+    pub extension_rejected: bool,
+    pub time_paid: u32,
 }
+
+const _: () = assert!(JobAccount::SIZE == 240);
 
 impl JobAccount {
     pub const SIZE: usize = 8 + size_of::<JobAccount>();
@@ -316,17 +319,18 @@ impl JobAccount {
             .unwrap_or(0)
     }
 
-    /// What the payer escrows in the vault for a timeout: the job price plus the network fee.
-    pub fn get_escrow(&self, timeout: i64) -> u64 {
-        self.get_deposit(timeout) + self.get_fee(timeout)
+    /// What the vault holds for the unpaid time of the job: the job price plus the network fee.
+    pub fn get_escrow(&self) -> u64 {
+        let unpaid = self.timeout - i64::from(self.time_paid);
+        self.get_deposit(unpaid) + self.get_fee(unpaid)
     }
 
-    /// Split the escrow of a settled job: the node is paid the full price for the time it worked,
-    /// the network fee is charged over that same time and the rest goes back to the payer.
-    pub fn get_settlement(&self) -> Settlement {
-        let worked = min(self.time_end - self.time_start, self.timeout);
-        let (payout, fee) = (self.get_deposit(worked), self.get_fee(worked));
-        let refund = self.get_escrow(self.timeout) - payout - fee;
+    /// Split the escrow after `worked` seconds: the node is paid the full price for its unpaid
+    /// time, the network fee is charged over that same time and the rest goes back to the payer.
+    pub fn get_settlement(&self, worked: i64) -> Settlement {
+        let unpaid = min(worked, self.timeout) - i64::from(self.time_paid);
+        let (payout, fee) = (self.get_deposit(unpaid), self.get_fee(unpaid));
+        let refund = self.get_escrow() - payout - fee;
         Settlement {
             payout,
             fee,
@@ -334,8 +338,12 @@ impl JobAccount {
         }
     }
 
-    pub fn update_timeout(&mut self, timeout: i64) -> () {
+    /// Start a new period at the market price, the `worked` seconds before it are paid.
+    pub fn extend(&mut self, timeout: i64, worked: i64, price: u64) {
         self.timeout = timeout;
+        self.time_paid = u32::try_from(worked).unwrap();
+        self.price = price;
+        self.fee_fraction = MarketAccount::JOB_FEE_FRACTION;
     }
 }
 

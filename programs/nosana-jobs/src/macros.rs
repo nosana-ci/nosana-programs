@@ -7,7 +7,9 @@
 #[macro_export]
 macro_rules! settle_job {
     ($accounts: expr) => {{
-        let settlement = $accounts.job.get_settlement();
+        let settlement = $accounts
+            .job
+            .get_settlement($accounts.job.time_end - $accounts.job.time_start);
         transfer_tokens_from_vault!(
             $accounts,
             user,

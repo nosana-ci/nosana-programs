@@ -25,9 +25,21 @@ function getEscrow(mochaContext: Context, timeout: number) {
   return deposit + getFee(mochaContext, deposit);
 }
 
+type Job = { price: BN; timeout: BN; timePaid: number };
+
+/**
+ * Helper for what the vault holds for the unpaid time of a job: the job price plus the network fee
+ * @param mochaContext
+ * @param job
+ */
+function getJobEscrow(mochaContext: Context, job: Job) {
+  const deposit = job.price.toNumber() * (job.timeout.toNumber() - job.timePaid);
+  return deposit + getFee(mochaContext, deposit);
+}
+
 /**
  * Helper to settle a finished or ended job like the program does: the node is paid the full price
- * for the time it worked, the network fee over that time goes to the fee vault and the rest of
+ * for its unpaid time, the network fee over that time goes to the fee vault and the rest of
  * the escrow is refunded to the payer
  * @param mochaContext
  * @param jobAddress
@@ -35,10 +47,25 @@ function getEscrow(mochaContext: Context, timeout: number) {
 async function getSettlement(mochaContext: Context, jobAddress = mochaContext.accounts.job) {
   const job = await mochaContext.jobsProgram.account.jobAccount.fetch(jobAddress);
   const worked = Math.min(Math.max(job.timeEnd.toNumber() - job.timeStart.toNumber(), 0), job.timeout.toNumber());
-  const payout = job.price.toNumber() * worked;
+  const payout = job.price.toNumber() * (worked - job.timePaid);
   const fee = getFee(mochaContext, payout);
   mochaContext.balances.feeVault += fee;
-  return { payout, fee };
+  return { payout, fee, escrow: getJobEscrow(mochaContext, job) };
+}
+
+/**
+ * Helper to settle an extension like the program does: the node is paid for the time worked since
+ * the job as it was `before`, and the payer tops up (or is refunded) the difference in escrow
+ * @param mochaContext
+ * @param before
+ */
+async function getExtension(mochaContext: Context, before: Job) {
+  const job = await mochaContext.jobsProgram.account.jobAccount.fetch(mochaContext.accounts.job);
+  const payout = before.price.toNumber() * (job.timePaid - before.timePaid);
+  const fee = getFee(mochaContext, payout);
+  mochaContext.balances.feeVault += fee;
+  const topup = getJobEscrow(mochaContext, job) - (getJobEscrow(mochaContext, before) - payout - fee);
+  return { job, payout, fee, topup };
 }
 
 /**
@@ -209,6 +236,19 @@ export default function suite() {
   });
 
   describe('list()', async function () {
+    it('can not list a job above the market timeout', async function () {
+      const jobKey = getNewJobKey(this);
+      const runKey = getRunKey(this);
+      let msg = '';
+      await this.jobsProgram.methods
+        .list(this.constants.ipfsData, new BN(this.market.jobTimeout + 1))
+        .accounts(this.accounts)
+        .signers([jobKey, runKey])
+        .rpc()
+        .catch((e) => (msg = e.error.errorMessage));
+      expect(msg).to.equal(this.constants.errors.JobTimeoutTooLarge);
+    });
+
     it('can list a job when there are no nodes', async function () {
       const jobKey = getNewJobKey(this);
       const runKey = getRunKey(this);
@@ -502,30 +542,6 @@ export default function suite() {
     });
   });
 
-  describe('extend()', async function () {
-    it('can extend and topup job timeout', async function () {
-      await this.jobsProgram.methods
-        .extend(new BN(this.constants.jobTimeout + this.constants.jobExtendTimeout))
-        .accounts(this.accounts)
-        .rpc();
-
-      // update balances
-      const topup = getEscrow(this, this.constants.jobExtendTimeout);
-      this.balances.user -= topup;
-      this.balances.vaultJob += topup;
-    });
-    it('cannot extend with a smaller timeout', async function () {
-      let msg = '';
-      await this.jobsProgram.methods
-        .extend(new BN(this.constants.jobTimeout - this.constants.jobExtendTimeout))
-        .accounts(this.accounts)
-        .rpc()
-        .catch((e) => (msg = e.error.errorMessage));
-
-      expect(msg).to.equal(this.constants.errors.JobTimeoutNotGreater);
-    });
-  });
-
   describe('work()', async function () {
     it('can work on job, with a new run key', async function () {
       const key = getRunKey(this);
@@ -555,7 +571,41 @@ export default function suite() {
       expect(job.timeEnd.toNumber()).to.equal(0);
       expect(buf2hex(job.ipfsJob)).to.equal(buf2hex(this.constants.ipfsData));
     });
+  });
 
+  describe('extend()', async function () {
+    it('can extend a running job up to the market timeout and pay the node', async function () {
+      const run = await this.jobsProgram.account.runAccount.fetch(this.accounts.run);
+      await waitForSolanaTimestamp(this.connection, run.time.toNumber());
+      const before = await this.jobsProgram.account.jobAccount.fetch(this.accounts.job);
+
+      await this.jobsProgram.methods
+        .extend(new BN(this.constants.jobTimeout + this.constants.jobExtendTimeout))
+        .accounts(this.accounts)
+        .rpc();
+
+      const { job, payout, fee, topup } = await getExtension(this, before);
+      expect(job.timePaid).to.be.greaterThan(0);
+      expect(job.timeout.toNumber()).to.equal(job.timePaid + this.market.jobTimeout);
+      expect(topup).to.be.greaterThan(0);
+
+      // update balances, the user is both the node and the payer
+      this.balances.user += payout - topup;
+      this.balances.vaultJob += topup - payout - fee;
+    });
+    it('cannot extend with a smaller timeout', async function () {
+      let msg = '';
+      await this.jobsProgram.methods
+        .extend(new BN(this.constants.jobTimeout - this.constants.jobExtendTimeout))
+        .accounts(this.accounts)
+        .rpc()
+        .catch((e) => (msg = e.error.errorMessage));
+
+      expect(msg).to.equal(this.constants.errors.JobTimeoutNotGreater);
+    });
+  });
+
+  describe('work()', async function () {
     it('can not work and enter the market queue without access key', async function () {
       // temp send NFT to second node
       const node2ata = await createAssociatedTokenAccount(
@@ -1114,7 +1164,32 @@ export default function suite() {
         this.market.queueLength += 1;
       });
 
-      it('can extend job timeout and charge the original payer', async function () {
+      it('can work on the job', async function () {
+        const workKey = getRunKey(this);
+        await this.jobsProgram.methods.work().accounts(this.accounts).signers([workKey]).rpc();
+
+        // update market
+        this.market.queueLength -= 1;
+        this.market.queueType = this.constants.queueType.unknown;
+      });
+
+      it('can extend at a lower market price and refund the original payer', async function () {
+        const updatePrice = (price: number) =>
+          this.jobsProgram.methods
+            .update(
+              new BN(this.market.jobExpiration),
+              new BN(price),
+              this.market.jobType,
+              new BN(this.market.nodeStakeMinimum),
+              new BN(this.market.jobTimeout),
+            )
+            .accounts({ ...this.accounts, accessKey: this.market.nodeAccessKey })
+            .rpc();
+        const run = await this.jobsProgram.account.runAccount.fetch(this.accounts.run);
+        await waitForSolanaTimestamp(this.connection, run.time.toNumber());
+        const before = await this.jobsProgram.account.jobAccount.fetch(this.accounts.job);
+
+        await updatePrice(this.market.jobPrice / 10);
         await this.jobsProgram.methods
           .extend(new BN(this.constants.jobTimeout + this.constants.jobExtendTimeout))
           .accounts({
@@ -1124,29 +1199,43 @@ export default function suite() {
           })
           .signers([this.users.user2.user])
           .rpc();
+        await updatePrice(this.market.jobPrice);
 
-        // update balances - user2 should pay for extension
-        const topup = getEscrow(this, this.constants.jobExtendTimeout);
+        const { job, payout, fee, topup } = await getExtension(this, before);
+        expect(job.price.toNumber()).to.equal(this.market.jobPrice / 10);
+        expect(topup).to.be.lessThan(0);
+
+        // update balances - the node is paid, user2 is refunded what the new period costs less
+        this.balances.user += payout;
         this.balances.user2 -= topup;
-        this.balances.vaultJob += topup;
+        this.balances.vaultJob += topup - payout - fee;
 
         expect(await getTokenBalance(this.provider, this.users.user2.ata)).to.equal(this.balances.user2);
       });
 
-      it('can work on extended job and finish it', async function () {
-        const workKey = getRunKey(this);
-        await this.jobsProgram.methods.work().accounts(this.accounts).signers([workKey]).rpc();
+      it('can not extend a job after the node rejected extensions', async function () {
+        await this.jobsProgram.methods.rejectExtension().accounts(this.accounts).rpc();
 
-        // update market
-        this.market.queueLength -= 1;
-        this.market.queueType = this.constants.queueType.unknown;
+        let msg = '';
+        await this.jobsProgram.methods
+          .extend(new BN(this.constants.jobTimeout + this.constants.jobExtendTimeout))
+          .accounts({
+            ...this.accounts,
+            payer: this.users.user2.publicKey,
+            user: this.users.user2.ata,
+          })
+          .signers([this.users.user2.user])
+          .rpc()
+          .catch((e) => (msg = e.error.errorMessage));
+        expect(msg).to.equal(this.constants.errors.JobExtensionRejected);
+      });
+
+      it('can finish the extended job', async function () {
         // make sure we take the entire job timeout, according to the on-chain
         // clock that the reimbursement is calculated with
         const run = await this.jobsProgram.account.runAccount.fetch(this.accounts.run);
-        await waitForSolanaTimestamp(
-          this.connection,
-          run.time.toNumber() + this.constants.jobTimeout + this.constants.jobExtendTimeout,
-        );
+        const job = await this.jobsProgram.account.jobAccount.fetch(this.accounts.job);
+        await waitForSolanaTimestamp(this.connection, run.time.toNumber() + job.timeout.toNumber());
         // finish the job
         await this.jobsProgram.methods
           .finish(this.constants.ipfsData)
@@ -1157,11 +1246,9 @@ export default function suite() {
           })
           .rpc();
 
-        const deposit = getEscrow(this, this.constants.jobTimeout + this.constants.jobExtendTimeout);
-
-        const { fee } = await getSettlement(this);
-        this.balances.user += deposit - fee;
-        this.balances.vaultJob -= deposit;
+        const { fee, escrow } = await getSettlement(this);
+        this.balances.user += escrow - fee;
+        this.balances.vaultJob -= escrow;
       });
     });
   });
@@ -1497,10 +1584,9 @@ export default function suite() {
 
     it('can finish the last job in the market', async function () {
       await this.jobsProgram.methods.finish(this.constants.ipfsData).accounts(this.accounts).rpc();
-      const deposit = getEscrow(this, this.constants.jobTimeout + this.constants.jobExtendTimeout);
-      const { fee } = await getSettlement(this);
-      this.balances.user += deposit - fee;
-      this.balances.vaultJob -= deposit;
+      const { fee, escrow } = await getSettlement(this);
+      this.balances.user += escrow - fee;
+      this.balances.vaultJob -= escrow;
     });
 
     it('can see no more running jobs in this market', async function () {

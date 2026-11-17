@@ -115,6 +115,8 @@ const constants = {
     JobResultNull: 'The job result can not be null.',
     JobResultsAlreadySet: 'The job results are already set.',
     JobTimeoutNotGreater: 'The new job timeout should be larger than the current one.',
+    JobTimeoutTooLarge: "The job timeout exceeds the market's maximum job timeout.",
+    JobExtensionRejected: 'The node rejected further extensions of this job.',
     RunConstraintNotSatisfied: 'This RunAccount constraint is not satisfied. Use a new or dummy account only.',
 
     // market errors
