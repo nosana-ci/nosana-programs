@@ -14,6 +14,11 @@ use types::*;
 
 declare_id!(id::JOBS_PROGRAM);
 
+/// Owner of the NOS token account the network fee is paid into. It is published in the IDL, so
+/// clients derive the fee vault from the program rather than keep their own copy of the address.
+#[constant]
+pub const FEE_WALLET: Pubkey = id::FEE_WALLET;
+
 #[program]
 pub mod nosana_jobs {
     use super::*;

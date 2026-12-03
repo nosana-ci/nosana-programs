@@ -79,15 +79,11 @@ mod token_account {
     declare_id!("HLtABkKqsUjb4ECPEnvad6HN7QYf6ANHahAeZQXrAGgV");
 }
 
-/// Owner of the NOS token account that receives the job network fee. The system program address
-/// is a placeholder until the fee wallet exists: fees sent to it can not be withdrawn.
+/// Owner of the NOS token account that receives the job network fee, the same on every network.
 pub use fee_wallet::ID as FEE_WALLET;
 mod fee_wallet {
     use super::*;
-    #[cfg(feature = "mainnet")]
-    declare_id!("11111111111111111111111111111111");
-    #[cfg(not(feature = "mainnet"))]
-    declare_id!("11111111111111111111111111111111");
+    declare_id!("nwfFYMzjuwCmzgGmtGNDrUjMHGuYtp9S4ecS9pznMpb");
 }
 
 pub use nft_collection::ID as NFT_COLLECTION;

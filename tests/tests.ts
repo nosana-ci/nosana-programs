@@ -46,8 +46,9 @@ describe('nosana programs', async function () {
     this.nodesProgram = anchor.workspace.NosanaNodes;
     this.metaplex = Metaplex.make(this.connection).use(walletAdapterIdentity(this.wallet));
 
-    // constant values
-    this.constants = constants;
+    // constant values, with the fee wallet as the jobs program publishes it in its IDL
+    const feeWallet = this.jobsProgram.idl.constants.find(({ name }) => name === 'feeWallet');
+    this.constants = { ...constants, feeWallet: new PublicKey(feeWallet.value) };
     this.mint = new PublicKey('devr1BGQndEW5k5zfvG5FsLyZv1Ap73vNgAHcQ9sUVP');
 
     // nft

@@ -34,9 +34,6 @@ const constants = {
   jobsProgramAddress: new PublicKey('nosJTmGQxvwXy23vng5UjkTbfv91Bzf9jEuro78dAGR'),
   nodesProgramAddress: new PublicKey('nosNeZR64wiEhQc5j251bsP4WqDabT6hmz4PHyoHLGD'),
 
-  // owner of the token account receiving the job network fee (matches `id::FEE_WALLET` on-chain)
-  feeWallet: new PublicKey('11111111111111111111111111111111'),
-
   // status options for jobs
   jobState: {
     queued: 0,
