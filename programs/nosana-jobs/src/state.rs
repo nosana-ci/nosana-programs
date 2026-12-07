@@ -29,9 +29,9 @@ impl MarketAccount {
     /// Flag in `job_type` marking a market as restricted to projects holding its access key.
     /// It is set and cleared together with the `MarketSettingsAccount`, the low bits keep the `JobType`.
     pub const RESTRICTED: u8 = 0x80;
-    /// Divisor applied to the deposit to compute the network fee.
+    /// Divisor applied to a job's price over a duration to compute the network fee charged on top.
     /// A value of `0` disables the fee entirely.
-    pub const JOB_FEE_FRACTION: u64 = 0;
+    pub const JOB_FEE_FRACTION: u8 = 10;
 
     #[allow(clippy::too_many_arguments)]
     pub fn init(
@@ -88,12 +88,6 @@ impl MarketAccount {
         } else {
             self.job_type &= !MarketAccount::RESTRICTED;
         }
-    }
-
-    pub fn get_job_fee(&self, timeout: i64) -> u64 {
-        (self.job_price * u64::try_from(timeout).unwrap())
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0)
     }
 
     pub fn add_to_queue(&mut self, order: Pubkey, is_job: bool) -> Result<()> {
@@ -258,6 +252,9 @@ pub struct JobAccount {
     pub time_end: i64,
     pub time_start: i64,
     pub timeout: i64,
+    /// The `JOB_FEE_FRACTION` the job was created with. It must stay the last field: it takes a
+    /// padding byte of the account, so jobs created before it existed read `0` and pay no fee.
+    pub fee_fraction: u8,
 }
 
 impl JobAccount {
@@ -280,6 +277,7 @@ impl JobAccount {
         self.project = project;
         self.state = JobState::Queued as u8;
         self.timeout = timeout;
+        self.fee_fraction = MarketAccount::JOB_FEE_FRACTION;
     }
 
     pub fn quit(&mut self) -> Result<()> {
@@ -311,27 +309,41 @@ impl JobAccount {
         self.price * u64::try_from(timeout).unwrap()
     }
 
-    pub fn get_job_fee(&self, timeout: i64) -> u64 {
+    /// Network fee over a duration, charged to the payer on top of the job price.
+    pub fn get_fee(&self, timeout: i64) -> u64 {
         self.get_deposit(timeout)
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
+            .checked_div(u64::from(self.fee_fraction))
             .unwrap_or(0)
     }
 
-    pub fn get_deposit_and_fee(&self, timeout: i64) -> (u64, u64) {
-        let deposit = self.get_deposit(timeout);
-        let fee = deposit
-            .checked_div(MarketAccount::JOB_FEE_FRACTION)
-            .unwrap_or(0);
-        (deposit, fee)
+    /// What the payer escrows in the vault for a timeout: the job price plus the network fee.
+    pub fn get_escrow(&self, timeout: i64) -> u64 {
+        self.get_deposit(timeout) + self.get_fee(timeout)
     }
 
-    pub fn get_reimbursement(&self) -> u64 {
-        self.get_deposit(min(self.time_end - self.time_start, self.timeout))
+    /// Split the escrow of a settled job: the node is paid the full price for the time it worked,
+    /// the network fee is charged over that same time and the rest goes back to the payer.
+    pub fn get_settlement(&self) -> Settlement {
+        let worked = min(self.time_end - self.time_start, self.timeout);
+        let (payout, fee) = (self.get_deposit(worked), self.get_fee(worked));
+        let refund = self.get_escrow(self.timeout) - payout - fee;
+        Settlement {
+            payout,
+            fee,
+            refund,
+        }
     }
 
     pub fn update_timeout(&mut self, timeout: i64) -> () {
         self.timeout = timeout;
     }
+}
+
+/// How the escrow of a job is paid out when it is settled.
+pub struct Settlement {
+    pub payout: u64,
+    pub fee: u64,
+    pub refund: u64,
 }
 
 /// The `RunAccount` struct holds temporary information that matches nodes to jobs.

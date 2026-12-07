@@ -22,6 +22,23 @@ export default function suite() {
       expect(await getTokenBalance(this.provider, this.accounts.user)).to.equal(this.balances.user);
     });
 
+    it('can create the fee vault', async function () {
+      expect(
+        (
+          await createAssociatedTokenAccount(
+            this.connection,
+            this.payer,
+            this.mint,
+            this.constants.feeWallet,
+            undefined,
+            undefined,
+            undefined,
+            true,
+          )
+        ).toString(),
+      ).to.equal(this.accounts.feeVault.toString());
+    });
+
     it('can create more funded users and nodes', async function () {
       // users & nodes
       this.users.users = await getUsers(this, 10);

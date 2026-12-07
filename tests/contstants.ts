@@ -17,7 +17,7 @@ const constants = {
   jobPrice: decimals,
   // Divisor used to compute the job network fee.
   // A value of `0` disables the fee (matches `MarketAccount::JOB_FEE_FRACTION` on-chain).
-  feePercentage: 0,
+  feePercentage: 10,
   stakeAmount: 1e4 * decimals,
   stakeMinimum: 0,
   slashAmount: 1e3 * decimals,

@@ -45,6 +45,7 @@ type NosanaBalances = {
   vaultStaking: number;
   vaultRewards: number;
   vaultPool: number;
+  feeVault: number;
 };
 
 type NosanaMarket = {
@@ -98,6 +99,7 @@ type NosanaAccounts = {
   tokenAccount: PublicKey;
   user: PublicKey;
   deposit: PublicKey;
+  feeVault: PublicKey;
 
   // staking specific
   settings: PublicKey;

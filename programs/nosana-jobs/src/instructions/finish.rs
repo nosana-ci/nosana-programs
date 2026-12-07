@@ -46,6 +46,13 @@ pub struct Finish<'info> {
     pub payer_job: UncheckedAccount<'info>,
     pub authority: Signer<'info>,
     pub token_program: Program<'info, Token>,
+    #[account(
+        mut,
+        constraint = job.price == 0 ||
+            fee_vault.key() == get_associated_token_address(&id::FEE_WALLET, &id::NOS_TOKEN)
+            @ NosanaError::InvalidATA
+    )]
+    pub fee_vault: Account<'info, TokenAccount>,
 }
 
 impl<'info> Finish<'info> {
@@ -66,11 +73,6 @@ impl<'info> Finish<'info> {
             return Ok(());
         }
 
-        // reimburse node, and refund surplus
-        let total: u64 = self.job.get_deposit(self.job.timeout);
-        let amount: u64 = self.job.get_reimbursement();
-        let refund: u64 = total - amount;
-        transfer_tokens_from_vault!(self, user, seeds!(self.market, self.vault), amount)?;
-        transfer_tokens_from_vault!(self, deposit, seeds!(self.market, self.vault), refund)
+        settle_job!(self)
     }
 }

@@ -3,7 +3,6 @@ use anchor_spl::{
     associated_token::get_associated_token_address,
     token::{Token, TokenAccount},
 };
-use nosana_rewards::{cpi::accounts::AddFee, program::NosanaRewards, ReflectionAccount};
 
 #[derive(Accounts)]
 pub struct List<'info> {
@@ -36,12 +35,7 @@ pub struct List<'info> {
     pub vault: Account<'info, TokenAccount>,
     #[account(mut)]
     pub payer: Signer<'info>,
-    #[account(mut)]
-    pub rewards_reflection: Account<'info, ReflectionAccount>,
-    #[account(mut)]
-    pub rewards_vault: Account<'info, TokenAccount>,
     pub authority: Signer<'info>,
-    pub rewards_program: Program<'info, NosanaRewards>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
     /// CHECK: the address is pinned by the seeds, only read when the market is restricted
@@ -101,12 +95,7 @@ impl<'info> List<'info> {
             return Ok(());
         }
 
-        // deposit job payment and transfer network fee
-        let (deposit, fee) = self.job.get_deposit_and_fee(timeout);
-        transfer_tokens_to_vault_with_signer!(self, payer, deposit)?;
-        if fee == 0 {
-            return Ok(());
-        }
-        transfer_fee!(self, user, payer, &[], fee)
+        // deposit the job payment and the network fee on top
+        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_escrow(timeout))
     }
 }
