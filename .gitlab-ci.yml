@@ -41,10 +41,19 @@ build:
     - if: $CI_COMMIT_TAG && $CI_COMMIT_TAG != "latest"
       variables:
         CLUSTER: mainnet
-  script: anchor build -- --features "$CLUSTER"
+  script:
+    - anchor build -- --features "$CLUSTER"
+    # devnet only accepts SBPF v3 deployments (SIMD-0500), which anchor 1.0's pinned platform-tools
+    # can not build. The test validator can not load v3 programs, so the tests keep the v0 build and
+    # the devnet upgrade deploys this one.
+    - |
+      if [[ "$CLUSTER" == devnet ]]; then
+        cargo build-sbf --tools-version v1.57 --arch v3 --features devnet --sbf-out-dir target/deploy-v3
+      fi
   artifacts:
     paths:
       - target/deploy/*.so
+      - target/deploy-v3/*.so
       - target/idl/*.json
   cache:
     key: target-build-$CLUSTER
