@@ -735,6 +735,35 @@ export default function suite() {
       expect(msg).to.equal(this.constants.errors.JobNotExpired);
     });
 
+    it('can not clean job with another market', async function () {
+      // open a market where jobs expire immediately
+      const marketKey = anchor.web3.Keypair.generate();
+      const accounts = {
+        ...this.accounts,
+        market: marketKey.publicKey,
+        vault: await pda([marketKey.publicKey.toBuffer(), this.accounts.mint.toBuffer()], this.jobsProgram.programId),
+      };
+      await this.jobsProgram.methods
+        .open(
+          new BN(-1),
+          new BN(this.market.jobPrice),
+          new BN(this.market.jobTimeout),
+          this.market.jobType,
+          new BN(this.market.nodeStakeMinimum),
+        )
+        .accounts(accounts)
+        .signers([marketKey])
+        .rpc();
+
+      let msg = '';
+      await this.jobsProgram.methods
+        .clean()
+        .accounts(accounts)
+        .rpc()
+        .catch((e) => (msg = e.error.errorMessage));
+      expect(msg).to.equal(this.constants.errors.InvalidMarketAccount);
+    });
+
     it('can clean job after wait', async function () {
       const job = await this.jobsProgram.account.jobAccount.fetch(this.accounts.job);
       const market = await this.jobsProgram.account.marketAccount.fetch(this.accounts.market);

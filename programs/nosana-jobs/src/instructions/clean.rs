@@ -6,6 +6,7 @@ pub struct Clean<'info> {
         mut,
         close = payer,
         has_one = payer @ NosanaError::InvalidPayer,
+        has_one = market @ NosanaJobsError::InvalidMarketAccount,
         constraint = job.state == JobState::Done as u8 @ NosanaJobsError::JobInWrongState,
         constraint = market.job_expiration < Clock::get()?.unix_timestamp - job.time_end
             @ NosanaJobsError::JobNotExpired,
