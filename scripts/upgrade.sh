@@ -117,7 +117,14 @@ else
     exit 0
   fi
 
-  log_std "Upgrading ${GREEN}${PROGRAM_ID}${WHITE} in ${CLUSTER} with target/deploy/${PROGRAM_NAME}.so."
+  # devnet only accepts SBPF v3 deployments, built next to the v0 build the tests run
+  if [[ ! -f "target/deploy-v3/${PROGRAM_NAME}.so" ]]; then
+    log_err "File ${GREEN}target/deploy-v3/${PROGRAM_NAME}.so${WHITE} not found, run the build first."
+    exit 1
+  fi
+  cp "target/deploy-v3/${PROGRAM_NAME}.so" "target/deploy/${PROGRAM_NAME}.so"
+
+  log_std "Upgrading ${GREEN}${PROGRAM_ID}${WHITE} in ${CLUSTER} with target/deploy/${PROGRAM_NAME}.so (SBPF v3)."
   anchor program upgrade --provider.cluster "${RPC_URL}" -p "${PROGRAM_NAME}" "${PROGRAM_ID}"
   log_std "Upgrading IDL for ${GREEN}${PROGRAM_ID}${WHITE} in ${CLUSTER} with idl.json."
   anchor idl upgrade -f idl.json --provider.cluster "${RPC_URL}" "${PROGRAM_ID}"
