@@ -100,6 +100,7 @@ type NosanaAccounts = {
   user: PublicKey;
   deposit: PublicKey;
   feeVault: PublicKey;
+  nodeUser: PublicKey;
 
   // staking specific
   settings: PublicKey;

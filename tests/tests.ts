@@ -114,6 +114,7 @@ describe('nosana programs', async function () {
     this.accounts.mint = this.mint;
     this.accounts.user = await getAssociatedTokenAddress(this.mint, this.publicKey);
     this.accounts.deposit = this.accounts.user;
+    this.accounts.nodeUser = this.accounts.user;
     this.accounts.feeVault = await getAssociatedTokenAddress(this.mint, this.constants.feeWallet, true);
     this.accounts.reflection = await pda([utf8.encode('reflection')], this.rewardsProgram.programId);
     this.accounts.reward = await pda([utf8.encode('reward'), this.publicKey.toBuffer()], this.rewardsProgram.programId);

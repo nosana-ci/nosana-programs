@@ -61,4 +61,10 @@ pub enum NosanaJobsError {
     AccessNftInvalidAmount,
     #[msg("This access key NFT does not belong to the verified collection.")]
     AccessKeyInvalidCollection,
+
+    // job extension errors
+    #[msg("The job timeout exceeds the market's maximum job timeout.")]
+    JobTimeoutTooLarge,
+    #[msg("The node rejected further extensions of this job.")]
+    JobExtensionRejected,
 }

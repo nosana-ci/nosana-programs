@@ -110,9 +110,14 @@ pub mod nosana_jobs {
         ctx.accounts.handler()
     }
 
-    /// Extend a job timeout
+    /// Extend a running job: pay the node for the time worked and start a new period.
     pub fn extend(ctx: Context<Extend>, timeout: i64) -> Result<()> {
         ctx.accounts.handler(timeout)
+    }
+
+    /// Reject further extensions of a running job, as the node.
+    pub fn reject_extension(ctx: Context<RejectExtension>) -> Result<()> {
+        ctx.accounts.handler()
     }
 
     /// End a running [JobAccount](#job-account) and close [RunAccount](#run-account).

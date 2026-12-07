@@ -66,6 +66,12 @@ pub struct Assign<'info> {
 
 impl<'info> Assign<'info> {
     pub fn handler(&mut self, ipfs_job: [u8; 32], timeout: i64) -> Result<()> {
+        require_gte!(
+            self.market.job_timeout,
+            timeout,
+            NosanaJobsError::JobTimeoutTooLarge
+        );
+
         // remove node from queue, create job and directly assign node to run account
         match self.market.remove_from_queue(&self.node.key()) {
             Ok(_) => {
@@ -93,6 +99,6 @@ impl<'info> Assign<'info> {
         }
 
         // deposit the job payment and the network fee on top
-        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_escrow(timeout))
+        transfer_tokens_to_vault_with_signer!(self, payer, self.job.get_escrow())
     }
 }
