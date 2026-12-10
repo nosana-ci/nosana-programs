@@ -60,6 +60,37 @@ if [[ "${CLUSTER}" == mainnet ]]; then
   log_std "Installing node dependencies."
   npm ci
 
+  # The IDL buffer is written first: it takes many transactions, and program-metadata fails the whole
+  # run when a single one is dropped. Failing here leaves no program buffer behind (owned by Squads),
+  # and a half-written IDL buffer is resumed with update-buffer and a higher priority fee.
+  IDL_ATTEMPTS=4
+  IDL_TIMEOUT=300
+  BUFFER_IDL=""
+  for ((attempt = 1; attempt <= IDL_ATTEMPTS; attempt++)); do
+    PRIORITY_FEES=$((100000 * attempt * attempt))
+    if [[ -z "${BUFFER_IDL}" ]]; then
+      log_std "Writing IDL buffer for ${GREEN}${PROGRAM_ID}${WHITE} in ${CLUSTER} with target/idl/${PROGRAM_NAME}.json (attempt ${attempt}/${IDL_ATTEMPTS})."
+      IDL_CMD=(create-buffer idl.json)
+    else
+      log_std "Resuming IDL buffer ${GREEN}${BUFFER_IDL}${WHITE} (attempt ${attempt}/${IDL_ATTEMPTS})."
+      IDL_CMD=(update-buffer "${BUFFER_IDL}" idl.json)
+    fi
+    if NO_COLOR=1 timeout "${IDL_TIMEOUT}" program-metadata "${IDL_CMD[@]}" \
+      --rpc "${RPC_URL}" --priority-fees "${PRIORITY_FEES}" | tee idl.output; then
+      BUFFER_IDL="${BUFFER_IDL:-$(grep -oP 'buffer:\s+\K\w+' idl.output)}"
+      break
+    fi
+    BUFFER_IDL="${BUFFER_IDL:-$(grep -oP 'buffer:\s+\K\w+' idl.output || true)}"
+    if ((attempt == IDL_ATTEMPTS)); then
+      log_err "Writing the IDL buffer failed ${IDL_ATTEMPTS} times, close it with: program-metadata close-buffer ${BUFFER_IDL:-<buffer>}"
+      exit 1
+    fi
+    log_err "Writing the IDL buffer failed, retrying."
+    sleep 5
+  done
+  log_std "IDL buffer: ${GREEN}${BUFFER_IDL}${WHITE}."
+  program-metadata set-buffer-authority "${BUFFER_IDL}" --new-authority "${SQUADS_PUBKEY}" --rpc "${RPC_URL}"
+
   log_std "Writing buffer in ${GREEN}${CLUSTER}${WHITE} with target/deploy/${PROGRAM_NAME}.so."
   solana program write-buffer -u "${RPC_URL}" --output json "target/deploy/${PROGRAM_NAME}.so" | tee buffer.json
   BUFFER_PROGRAM=$(jq -r .buffer buffer.json)
@@ -90,11 +121,7 @@ if [[ "${CLUSTER}" == mainnet ]]; then
     --vault-index 0 \
     --memo "${CI_COMMIT_TAG}"
 
-  log_std "Writing IDL buffer for ${GREEN}${PROGRAM_ID}${WHITE} in ${CLUSTER} with target/idl/${PROGRAM_NAME}.json."
-  NO_COLOR=1 program-metadata create-buffer --rpc "${RPC_URL}" idl.json | tee idl.output
-  BUFFER_IDL=$(grep -oP 'buffer:\s+\K\w+' idl.output)
-  log_std "IDL buffer: ${GREEN}${BUFFER_IDL}${WHITE}."
-  program-metadata set-buffer-authority "${BUFFER_IDL}" --new-authority "${SQUADS_PUBKEY}" --rpc "${RPC_URL}"
+  log_std "Exporting IDL write transaction for ${GREEN}${PROGRAM_ID}${WHITE}."
   program-metadata write idl "${PROGRAM_ID}" \
     --buffer "${BUFFER_IDL}" \
     --close-buffer "${SPILL_ADDRESS}" \
